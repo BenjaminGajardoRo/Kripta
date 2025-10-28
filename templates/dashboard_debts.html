@@ -1,0 +1,131 @@
+{% extends 'layout_admin.html' %}
+
+{% block title %}Deudas y Pagos - Kripta Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">Historial de Deudas y Pagos</h1>
+    <button onclick="openCreateDebtModal()" class="bg-orange-500 text-white px-4 py-2 rounded-lg hover:bg-orange-600 transition shadow"><i class="fas fa-plus mr-2"></i>Crear Deuda Manual</button>
+</div>
+
+<!-- Loading Spinner -->
+<div id="loading" class="text-center p-8">
+    <i class="fas fa-spinner fa-spin fa-3x text-gray-500"></i>
+    <p class="text-gray-500 mt-2">Cargando historial de deudas...</p>
+</div>
+
+<div id="debts-content" class="bg-white p-6 rounded-lg shadow-md content-hidden">
+    <table class="w-full text-left">
+        <thead class="bg-gray-50">
+            <tr class="border-b">
+                <th class="py-3 px-4 font-semibold text-sm">Fecha Creación</th>
+                <th class="py-3 px-4 font-semibold text-sm">Tatuador</th>
+                <th class="py-3 px-4 font-semibold text-sm">Descripción</th>
+                <th class="py-3 px-4 font-semibold text-sm">Monto</th>
+                <th class="py-3 px-4 font-semibold text-sm">Estado</th>
+                <th class="py-3 px-4 font-semibold text-sm">Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="debts-table"></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let allDebtsData = []; // Caché de datos
+
+    // Formateador de moneda
+    const currencyFormatter = new Intl.NumberFormat('es-CL', {
+        style: 'currency',
+        currency: 'CLP',
+        minimumFractionDigits: 0,
+    });
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('nav-debts').classList.add('active');
+        await loadDebts();
+    });
+
+    async function loadDebts() {
+        const loadingDiv = document.getElementById('loading');
+        const contentDiv = document.getElementById('debts-content');
+        
+        loadingDiv.style.display = 'block';
+        contentDiv.classList.add('content-hidden');
+
+        const response = await fetch(`${API_BASE}/debts`);
+        const debts = await response.json();
+        allDebtsData = debts;
+        
+        const tableBody = document.getElementById('debts-table');
+        if (debts.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-gray-500">No hay deudas registradas.</td></tr>';
+        } else {
+            tableBody.innerHTML = debts.map(d => {
+                const isPaid = d.status === 'pagada';
+                const statusClass = isPaid ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800';
+                const toggleIcon = isPaid ? 'fa-times' : 'fa-check';
+                const toggleTitle = isPaid ? 'Marcar como No Pagada' : 'Marcar como Pagada';
+
+                return `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="py-3 px-4">${d.date_created}</td>
+                        <td class="py-3 px-4 font-semibold">${d.guest_name}</td>
+                        <td class_name="py-3 px-4">${d.description} ${d.tattoo_id ? `(Tattoo #${d.tattoo_id})` : '(Manual)'}</td>
+                        <td class="py-3 px-4 font-bold">${currencyFormatter.format(d.amount)}</td>
+                        <td class="py-3 px-4">
+                            <span class="${statusClass} text-xs font-medium px-2.5 py-0.5 rounded-full">${d.status}</span>
+                            ${isPaid ? `<span class="text-xs text-gray-500 block">Pagado: ${d.date_paid}</span>` : ''}
+                        </td>
+                        <td class="py-3 px-4">
+                            <button onclick="toggleDebtStatus(${d.id})" class="text-gray-500 hover:text-green-700 mr-3 text-lg" title="${toggleTitle}"><i class="fas ${toggleIcon}"></i></button>
+                            ${(!d.tattoo_id || isPaid) ? 
+                                `<button onclick="deleteDebt(${d.id})" class="text-gray-500 hover:text-red-700 text-lg" title="Eliminar"><i class="fas fa-trash"></i></button>` 
+                                : 
+                                `<button class="text-gray-300 mr-3 text-lg" title="No se puede borrar deuda de comisión no pagada" disabled><i class="fas fa-trash"></i></button>`
+                            }
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+        
+        loadingDiv.style.display = 'none';
+        contentDiv.classList.remove('content-hidden');
+        contentDiv.classList.add('content-visible');
+    }
+
+    async function openCreateDebtModal() {
+        const modal = document.getElementById('debt-modal');
+        modal.querySelector('form').reset();
+        modal.querySelector('#debt-date-created').value = getTodayDate();
+        clearError('debt-form');
+        await populateGuestsDropdown('debt-guest-id');
+        modal.style.display = 'flex';
+    }
+
+    async function toggleDebtStatus(id) {
+        const status = allDebtsData.find(d => d.id === id).status;
+        const action = status === 'pagada' ? 'marcar como NO PAGADA' : 'marcar como PAGADA';
+        if (confirm(`¿Estás seguro de que quieres ${action} esta deuda?`)) {
+            await fetch(`${API_BASE}/debt/toggle_status/${id}`, { method: 'PUT' });
+            allGuests = []; // Recargar cache de guests
+            await loadDebts();
+        }
+    }
+
+    async function deleteDebt(id) {
+        if (confirm('¿Estás seguro de que quieres eliminar esta deuda permanentemente?')) {
+            const res = await fetch(`${API_BASE}/debt/delete/${id}`, { method: 'DELETE' });
+            if(res.ok) {
+                allGuests = []; // Recargar cache de guests
+                await loadDebts();
+            } else {
+                const err = await res.json();
+                alert(`Error: ${err.message}`);
+            }
+        }
+    }
+</script>
+{% endblock %}

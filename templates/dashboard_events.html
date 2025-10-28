@@ -1,0 +1,113 @@
+{% extends 'layout_admin.html' %}
+
+{% block title %}Eventos - Kripta Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">Gestión de Eventos</h1>
+    <button onclick="openCreateEventModal()" class="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition shadow"><i class="fas fa-plus mr-2"></i>Crear Evento</button>
+</div>
+
+<!-- Loading Spinner -->
+<div id="loading" class="text-center p-8">
+    <i class="fas fa-spinner fa-spin fa-3x text-gray-500"></i>
+    <p class="text-gray-500 mt-2">Cargando eventos...</p>
+</div>
+
+<div id="events-content" class="bg-white p-6 rounded-lg shadow-md content-hidden">
+    <table class="w-full text-left">
+        <thead class="bg-gray-50">
+            <tr class="border-b">
+                <th class="py-3 px-4 font-semibold text-sm">Evento</th>
+                <th class="py-3 px-4 font-semibold text-sm">Fecha Inicio</th>
+                <th class="py-3 px-4 font-semibold text-sm">Fecha Término</th>
+                <th class="py-3 px-4 font-semibold text-sm">Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="events-table"></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let allEventsData = []; // Caché de datos para editar
+
+    function getTodayDate() {
+        return new Date().toISOString().split('T')[0];
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('nav-events').classList.add('active');
+        await loadEvents();
+    });
+
+    async function loadEvents() {
+        const loadingDiv = document.getElementById('loading');
+        const contentDiv = document.getElementById('events-content');
+        
+        loadingDiv.style.display = 'block';
+        contentDiv.classList.add('content-hidden');
+
+        const response = await fetch(`${API_BASE}/events`);
+        const events = await response.json();
+        allEventsData = events; // Guardar en caché
+        
+        const tableBody = document.getElementById('events-table');
+        if (events.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-gray-500">No hay eventos registrados.</td></tr>';
+        } else {
+            tableBody.innerHTML = events.map(e => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="py-3 px-4 font-semibold">${e.name}</td>
+                    <td class="py-3 px-4">${e.start_date}</td>
+                    <td class="py-3 px-4">${e.end_date || 'N/A'}</td>
+                    <td class="py-3 px-4">
+                        <button onclick="openEditEventModal(${e.id})" class="text-gray-500 hover:text-yellow-700 mr-3 text-lg" title="Editar"><i class="fas fa-pencil-alt"></i></button>
+                        <button onclick="deleteEvent(${e.id})" class="text-gray-500 hover:text-red-700 text-lg" title="Eliminar"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        
+        loadingDiv.style.display = 'none';
+        contentDiv.classList.remove('content-hidden');
+        contentDiv.classList.add('content-visible');
+    }
+
+    function openCreateEventModal() {
+        const modal = document.getElementById('event-modal');
+        modal.querySelector('form').reset();
+        modal.querySelector('#event-id').value = '';
+        modal.querySelector('#event-start-date').value = getTodayDate();
+        modal.querySelector('#event-modal-title').innerText = 'Crear Evento';
+        clearError('event-form');
+        modal.style.display = 'flex';
+    }
+
+    function openEditEventModal(id) {
+        const event = allEventsData.find(e => e.id === id);
+        if (!event) return;
+        
+        const modal = document.getElementById('event-modal');
+        modal.querySelector('form').reset();
+        clearError('event-form');
+        
+        modal.querySelector('#event-id').value = event.id;
+        modal.querySelector('#event-name').value = event.name;
+        modal.querySelector('#event-description').value = event.description;
+        modal.querySelector('#event-start-date').value = event.start_date;
+        modal.querySelector('#event-end-date').value = event.end_date;
+        modal.querySelector('#event-modal-title').innerText = 'Editar Evento';
+        
+        modal.style.display = 'flex';
+    }
+
+    async function deleteEvent(id) {
+        if (confirm('¿Estás seguro de que quieres eliminar este evento?')) {
+            await fetch(`${API_BASE}/event/delete/${id}`, { method: 'DELETE' });
+            await loadEvents();
+        }
+    }
+</script>
+{% endblock %}

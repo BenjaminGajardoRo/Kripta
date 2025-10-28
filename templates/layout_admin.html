@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Dashboard Kripta{% endblock %}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.2.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --sidebar-bg: #1f2937; /* gray-800 */
+            --sidebar-hover: #374151; /* gray-700 */
+            --sidebar-active: #4b5563; /* gray-600 */
+            --page-bg: #f3f4f6; /* gray-100 */
+        }
+        body { background-color: var(--page-bg); font-family: 'Inter', sans-serif; }
+        .modal-content { max-height: 85vh; }
+        .sidebar { background-color: var(--sidebar-bg); }
+        .sidebar-link { transition: background-color 0.2s, color 0.2s; }
+        .sidebar-link.active, .sidebar-link:hover { background-color: var(--sidebar-hover); }
+        .stat-card { transition: transform 0.2s; }
+        .stat-card:hover { transform: translateY(-5px); }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .main-content-area { animation: fadeIn 0.5s ease-out forwards; }
+        .content-hidden { opacity: 0; }
+        .content-visible { opacity: 1; transition: opacity 0.4s ease-in-out; }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans">
+    <div class="flex h-screen">
+        <!-- Sidebar -->
+        <div class="w-64 sidebar text-white p-5 flex flex-col flex-shrink-0">
+            <div>
+                <div class="flex items-center mb-10">
+                    <i class="fa-solid fa-skull fa-2x mr-3"></i>
+                    <h2 class="text-2xl font-bold">Kripta Admin</h2>
+                </div>
+                <nav>
+                    <a href="{{ url_for('admin_stats') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold" id="nav-stats"><i class="fas fa-chart-line w-6 mr-2"></i>Estadísticas</a>
+                    <a href="{{ url_for('admin_guests') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold" id="nav-guests"><i class="fas fa-users w-6 mr-2"></i>Tatuadores</a>
+                    <a href="{{ url_for('admin_supplies') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold" id="nav-supplies"><i class="fas fa-box w-6 mr-2"></i>Insumos</a>
+                    <a href="{{ url_for('admin_tattoos') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold" id="nav-tattoos"><i class="fa-solid fa-dragon w-6 mr-2"></i>Tatuajes</a>
+                    <a href="{{ url_for('admin_debts') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold" id="nav-debts"><i class="fas fa-file-invoice-dollar w-6 mr-2"></i>Deudas / Pagos</a>
+                    <a href="{{ url_for('admin_reports') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold" id="nav-reports"><i class="fas fa-chart-pie w-6 mr-2"></i>Reportes</a>
+                    <a href="{{ url_for('admin_events') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold" id="nav-events"><i class="fas fa-calendar-alt w-6 mr-2"></i>Eventos</a>
+                </nav>
+            </div>
+            <div class="mt-auto">
+                <a href="{{ url_for('logout') }}" class="sidebar-link block py-2.5 px-4 rounded font-semibold text-red-400 hover:bg-red-700 hover:text-white mt-2"><i class="fas fa-sign-out-alt w-6 mr-2"></i>Cerrar Sesión</a>
+            </div>
+        </div>
+
+        <!-- Main content -->
+        <div class="flex-1 p-10 overflow-y-auto main-content-area">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert-banner p-4 mb-4 rounded-md {{ 'bg-red-100 border-red-400 text-red-700' if category == 'danger' else 'bg-green-100 border-green-400 text-green-700' }}" role="alert">
+                            <span class="block sm:inline">{{ message }}</span>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+            
+            {% block content %}{% endblock %}
+        </div>
+    </div>
+
+    <!-- =============== Modals =============== -->
+    
+    <!-- Modal: Guest (Tatuador) -->
+    <div id="guest-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full flex items-center justify-center z-50" style="display: none;">
+        <div class="relative mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+            <div class="modal-content overflow-y-auto p-2">
+                <h3 id="guest-modal-title" class="text-xl font-bold mb-4"></h3>
+                <form id="guest-form" class="space-y-4">
+                    <input type="hidden" id="guest-id">
+                    <div>
+                        <label class="block text-sm font-medium">Nombre</label>
+                        <input type="text" id="guest-name" class="mt-1 block w-full p-2 border rounded-md" required>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium">Tipo de Contrato</label>
+                            <select id="guest-contract-type" class="mt-1 block w-full p-2 border rounded-md">
+                                <option value="indefinido">Indefinido</option>
+                                <option value="plazo fijo">Plazo Fijo</option>
+                            </select>
+                        </div>
+                        <div id="contract-end-date-container" style="display: none;">
+                            <label class="block text-sm font-medium">Fecha Fin Contrato</label>
+                            <input type="date" id="guest-contract-end-date" class="mt-1 block w-full p-2 border rounded-md">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium">Modelo de Pago</label>
+                            <select id="guest-payment-model" class="mt-1 block w-full p-2 border rounded-md">
+                                <option value="comision">Comisión (%)</option>
+                                <option value="pago fijo">Pago Fijo</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium">Monto / Comisión (%)</label>
+                            <input type="number" step="0.01" id="guest-payment-amount" class="mt-1 block w-full p-2 border rounded-md" required placeholder="Ej: 30 ó 500000">
+                        </div>
+                    </div>
+                    <div id="guest-form-error" class="text-red-500 text-sm hidden"></div>
+                    <div class="flex justify-end pt-2">
+                        <button type="button" onclick="closeModal('guest-modal')" class="px-4 py-2 bg-gray-200 rounded mr-2">Cancelar</button>
+                        <button type="submit" class="px-4 py-2 bg-blue-500 text-white rounded">Guardar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modal: Supply (Insumo) -->
+    <div id="supply-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full flex items-center justify-center z-50" style="display: none;">
+        <div class="relative mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+            <div class="modal-content overflow-y-auto p-2">
+                <h3 id="supply-modal-title" class="text-xl font-bold mb-4"></h3>
+                <form id="supply-form" class="space-y-4">
+                    <input type="hidden" id="supply-id">
+                    <div>
+                        <label class="block text-sm font-medium">Nombre Producto</label>
+                        <input type="text" id="supply-name" class="mt-1 block w-full p-2 border rounded-md" required>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium">Comprado por</label>
+                        <select id="supply-purchased-by" class="mt-1 block w-full p-2 border rounded-md">
+                            <option value="">Estudio</option>
+                            <!-- Opciones de guests se cargarán aquí -->
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium">Costo</label>
+                            <input type="number" step="0.01" id="supply-cost" class="mt-1 block w-full p-2 border rounded-md" required>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium">Stock Disponible</label>
+                            <input type="number" id="supply-stock" class="mt-1 block w-full p-2 border rounded-md" required>
+                        </div>
+                    </div>
+                    <div id="supply-form-error" class="text-red-500 text-sm hidden"></div>
+                    <div class="flex justify-end pt-2">
+                        <button type="button" onclick="closeModal('supply-modal')" class="px-4 py-2 bg-gray-200 rounded mr-2">Cancelar</button>
+                        <button type="submit" class="px-4 py-2 bg-green-500 text-white rounded">Guardar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Tattoo -->
+    <div id="tattoo-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full flex items-center justify-center z-50" style="display: none;">
+        <div class="relative mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+            <div class="modal-content overflow-y-auto p-2">
+                <h3 id="tattoo-modal-title" class="text-xl font-bold mb-4"></h3>
+                <form id="tattoo-form" class="space-y-4">
+                    <input type="hidden" id="tattoo-id">
+                    <div>
+                        <label class="block text-sm font-medium">Tatuador (Guest)</label>
+                        <select id="tattoo-guest-id" class="mt-1 block w-full p-2 border rounded-md" required>
+                            <!-- Opciones de guests se cargarán aquí -->
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium">Descripción</label>
+                        <input type="text" id="tattoo-description" class="mt-1 block w-full p-2 border rounded-md">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium">Precio Cobrado</label>
+                            <input type="number" step="0.01" id="tattoo-price-charged" class="mt-1 block w-full p-2 border rounded-md" required>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium">Fecha Realizado</label>
+                            <input type="date" id="tattoo-date-done" class="mt-1 block w-full p-2 border rounded-md" required>
+                        </div>
+                    </div>
+                    <div id="tattoo-form-error" class="text-red-500 text-sm hidden"></div>
+                    <div class="flex justify-end pt-2">
+                        <button type="button" onclick="closeModal('tattoo-modal')" class="px-4 py-2 bg-gray-200 rounded mr-2">Cancelar</button>
+                        <button type="submit" class="px-4 py-2 bg-purple-500 text-white rounded">Guardar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Event -->
+    <div id="event-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full flex items-center justify-center z-50" style="display: none;">
+        <div class="relative mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+            <div class="modal-content overflow-y-auto p-2">
+                <h3 id="event-modal-title" class="text-xl font-bold mb-4"></h3>
+                <form id="event-form" class="space-y-4">
+                    <input type="hidden" id="event-id">
+                    <div>
+                        <label class="block text-sm font-medium">Nombre Evento</label>
+                        <input type="text" id="event-name" class="mt-1 block w-full p-2 border rounded-md" required>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium">Descripción</label>
+                        <textarea id="event-description" rows="3" class="mt-1 block w-full p-2 border rounded-md"></textarea>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium">Fecha Inicio</label>
+                            <input type="date" id="event-start-date" class="mt-1 block w-full p-2 border rounded-md" required>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium">Fecha Término (Opcional)</label>
+                            <input type="date" id="event-end-date" class="mt-1 block w-full p-2 border rounded-md">
+                        </div>
+                    </div>
+                    <div id="event-form-error" class="text-red-500 text-sm hidden"></div>
+                    <div class="flex justify-end pt-2">
+                        <button type="button" onclick="closeModal('event-modal')" class="px-4 py-2 bg-gray-200 rounded mr-2">Cancelar</button>
+                        <button type="submit" class="px-4 py-2 bg-red-500 text-white rounded">Guardar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Manual Debt (Deuda Manual) -->
+    <div id="debt-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full flex items-center justify-center z-50" style="display: none;">
+        <div class="relative mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+            <div class="modal-content overflow-y-auto p-2">
+                <h3 id="debt-modal-title" class="text-xl font-bold mb-4">Crear Deuda Manual</h3>
+                <form id="debt-form" class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium">Tatuador (Guest)</label>
+                        <select id="debt-guest-id" class="mt-1 block w-full p-2 border rounded-md" required>
+                            <!-- Opciones de guests se cargarán aquí -->
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium">Descripción</label>
+                        <input type="text" id="debt-description" class="mt-1 block w-full p-2 border rounded-md" required placeholder="Ej: Pago Fijo Octubre, Adelanto, etc.">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium">Monto</label>
+                            <input type="number" step="0.01" id="debt-amount" class="mt-1 block w-full p-2 border rounded-md" required>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium">Fecha Creación</label>
+                            <input type="date" id="debt-date-created" class="mt-1 block w-full p-2 border rounded-md" required>
+                        </div>
+                    </div>
+                    <div id="debt-form-error" class="text-red-500 text-sm hidden"></div>
+                    <div class="flex justify-end pt-2">
+                        <button type="button" onclick="closeModal('debt-modal')" class="px-4 py-2 bg-gray-200 rounded mr-2">Cancelar</button>
+                        <button type="submit" class="px-4 py-2 bg-orange-500 text-white rounded">Guardar Deuda</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- =============== Scripts Globales =============== -->
+    <script>
+        const API_BASE = '/admin/api';
+        let allGuests = []; // Cache global para tatuadores
+
+        function getTodayDate() {
+            return new Date().toISOString().split('T')[0];
+        }
+
+        // --- Funciones de Modales ---
+        function closeModal(modalId) {
+            document.getElementById(modalId).style.display = 'none';
+        }
+
+        function showError(formId, message) {
+            const errorDiv = document.getElementById(`${formId}-error`);
+            if(errorDiv) {
+                errorDiv.textContent = message;
+                errorDiv.classList.remove('hidden');
+            }
+        }
+        function clearError(formId) {
+            const errorDiv = document.getElementById(`${formId}-error`);
+            if(errorDiv) {
+                errorDiv.classList.add('hidden');
+            }
+        }
+
+        // --- Cache de Tatuadores ---
+        async function fetchGuestsCache() {
+            if (allGuests.length === 0) {
+                try {
+                    const response = await fetch(`${API_BASE}/guests`);
+                    allGuests = await response.json();
+                } catch (e) {
+                    console.error("Error fetching guests:", e);
+                }
+            }
+            return allGuests;
+        }
+
+        async function populateGuestsDropdown(selectId) {
+            const guests = await fetchGuestsCache();
+            const select = document.getElementById(selectId);
+            if (!select) return;
+            
+            let currentVal = select.value;
+            select.innerHTML = `<option value="">--- Selecciona Tatuador ---</option>`;
+            
+            if (selectId === 'supply-purchased-by') {
+                select.innerHTML = `<option value="">Estudio</option>`;
+            }
+
+            guests.forEach(guest => {
+                select.innerHTML += `<option value="${guest.id}">${guest.name}</option>`;
+            });
+            select.value = currentVal;
+        }
+
+
+        // --- Lógica de Formularios ---
+        document.addEventListener('DOMContentLoaded', function() {
+            
+            // Formulario: Guest (Tatuador)
+            const guestForm = document.getElementById('guest-form');
+            if (guestForm) {
+                // Mostrar/ocultar fecha fin de contrato
+                const contractTypeSelect = document.getElementById('guest-contract-type');
+                const endDateContainer = document.getElementById('contract-end-date-container');
+                contractTypeSelect.addEventListener('change', (e) => {
+                    endDateContainer.style.display = e.target.value === 'plazo fijo' ? 'block' : 'none';
+                });
+
+                guestForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    clearError('guest-form');
+                    const id = document.getElementById('guest-id').value;
+                    const contractType = document.getElementById('guest-contract-type').value;
+                    const endDate = document.getElementById('guest-contract-end-date').value;
+
+                    const data = {
+                        name: document.getElementById('guest-name').value,
+                        contract_type: contractType,
+                        contract_end_date: (contractType === 'plazo fijo' && endDate) ? endDate : null,
+                        payment_model: document.getElementById('guest-payment-model').value,
+                        payment_amount: document.getElementById('guest-payment-amount').value,
+                    };
+                    
+                    const url = id ? `${API_BASE}/guest/edit/${id}` : `${API_BASE}/guest/new`;
+                    const method = id ? 'PUT' : 'POST';
+                    
+                    const res = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                    if (res.ok) {
+                        closeModal('guest-modal');
+                        allGuests = []; // Limpiar cache
+                        if (typeof loadGuests === 'function') loadGuests();
+                    } else {
+                        const err = await res.json();
+                        showError('guest-form', err.message);
+                    }
+                });
+            }
+            
+            // Formulario: Supply (Insumo)
+            const supplyForm = document.getElementById('supply-form');
+            if (supplyForm) {
+                supplyForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    clearError('supply-form');
+                    const id = document.getElementById('supply-id').value;
+                    const guestId = document.getElementById('supply-purchased-by').value;
+                    const data = {
+                        name: document.getElementById('supply-name').value,
+                        purchased_by_guest_id: guestId ? parseInt(guestId) : null,
+                        cost: document.getElementById('supply-cost').value,
+                        stock: document.getElementById('supply-stock').value,
+                    };
+                    
+                    const url = id ? `${API_BASE}/supply/edit/${id}` : `${API_BASE}/supply/new`;
+                    const method = id ? 'PUT' : 'POST';
+                    
+                    const res = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                    if (res.ok) {
+                        closeModal('supply-modal');
+                        if (typeof loadSupplies === 'function') loadSupplies();
+                    } else {
+                        const err = await res.json();
+                        showError('supply-form', err.message);
+                    }
+                });
+            }
+            
+            // Formulario: Tattoo
+            const tattooForm = document.getElementById('tattoo-form');
+            if (tattooForm) {
+                tattooForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    clearError('tattoo-form');
+                    const id = document.getElementById('tattoo-id').value;
+                    const data = {
+                        guest_id: document.getElementById('tattoo-guest-id').value,
+                        description: document.getElementById('tattoo-description').value,
+                        price_charged: document.getElementById('tattoo-price-charged').value,
+                        date_done: document.getElementById('tattoo-date-done').value,
+                    };
+
+                    if (!data.guest_id || !data.price_charged || !data.date_done) {
+                        showError('tattoo-form', 'Tatuador, Precio y Fecha son obligatorios.');
+                        return;
+                    }
+                    
+                    const url = id ? `${API_BASE}/tattoo/edit/${id}` : `${API_BASE}/tattoo/new`;
+                    const method = id ? 'PUT' : 'POST';
+                    
+                    const res = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                    if (res.ok) {
+                        closeModal('tattoo-modal');
+                        if (typeof loadTattoos === 'function') loadTattoos();
+                        allGuests = []; // Recargar cache de guests para deudas
+                    } else {
+                        const err = await res.json();
+                        showError('tattoo-form', err.message);
+                    }
+                });
+            }
+            
+            // Formulario: Event
+            const eventForm = document.getElementById('event-form');
+            if (eventForm) {
+                eventForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    clearError('event-form');
+                    const id = document.getElementById('event-id').value;
+                    const endDate = document.getElementById('event-end-date').value;
+                    const data = {
+                        name: document.getElementById('event-name').value,
+                        description: document.getElementById('event-description').value,
+                        start_date: document.getElementById('event-start-date').value,
+                        end_date: endDate ? endDate : null,
+                    };
+                    
+                    if (!data.name || !data.start_date) {
+                        showError('event-form', 'Nombre y Fecha de Inicio son obligatorios.');
+                        return;
+                    }
+                    
+                    const url = id ? `${API_BASE}/event/edit/${id}` : `${API_BASE}/event/new`;
+                    const method = id ? 'PUT' : 'POST';
+                    
+                    const res = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                    if (res.ok) {
+                        closeModal('event-modal');
+                        if (typeof loadEvents === 'function') loadEvents();
+                    } else {
+                        const err = await res.json();
+                        showError('event-form', err.message);
+                    }
+                });
+            }
+
+            // Formulario: Manual Debt
+            const debtForm = document.getElementById('debt-form');
+            if (debtForm) {
+                debtForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    clearError('debt-form');
+                    const data = {
+                        guest_id: document.getElementById('debt-guest-id').value,
+                        description: document.getElementById('debt-description').value,
+                        amount: document.getElementById('debt-amount').value,
+                        date_created: document.getElementById('debt-date-created').value,
+                    };
+
+                    if (!data.guest_id || !data.description || !data.amount || !data.date_created) {
+                        showError('debt-form', 'Todos los campos son obligatorios.');
+                        return;
+                    }
+                    
+                    const res = await fetch(`${API_BASE}/debt/new_manual`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                    if (res.ok) {
+                        closeModal('debt-modal');
+                        if (typeof loadDebts === 'function') loadDebts();
+                        allGuests = []; // Recargar cache de guests para deudas
+                    } else {
+                        const err = await res.json();
+                        showError('debt-form', err.message);
+                    }
+                });
+            }
+
+            // Ocultar banners de alerta después de 5 segundos
+            setTimeout(() => {
+                document.querySelectorAll('.alert-banner').forEach(banner => {
+                    banner.style.transition = 'opacity 0.5s ease';
+                    banner.style.opacity = '0';
+                    setTimeout(() => banner.style.display = 'none', 500);
+                });
+            }, 5000);
+
+        });
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
+

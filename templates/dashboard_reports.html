@@ -1,0 +1,233 @@
+{% extends 'layout_admin.html' %}
+
+{% block title %}Reportes Históricos - Kripta Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">Reportes Históricos</h1>
+</div>
+
+<!-- Filtro de Fechas -->
+<div class="bg-white p-4 rounded-lg shadow-md mb-6">
+    <div class="flex flex-col md:flex-row gap-4 items-center">
+        <div class="flex-1 w-full">
+            <label for="report-start-date" class="block text-sm font-medium text-gray-700">Desde</label>
+            <input type="date" id="report-start-date" class="mt-1 block w-full p-2 border rounded-md">
+        </div>
+        <div class="flex-1 w-full">
+            <label for="report-end-date" class="block text-sm font-medium text-gray-700">Hasta</label>
+            <input type="date" id="report-end-date" class="mt-1 block w-full p-2 border rounded-md">
+        </div>
+        <div class="mt-5">
+            <button id="filter-button" class="bg-blue-500 text-white px-5 py-2 rounded-lg hover:bg-blue-600 transition shadow w-full md:w-auto">
+                <i class="fas fa-filter mr-2"></i>Filtrar
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Loading Spinner -->
+<div id="loading" class="text-center p-8">
+    <i class="fas fa-spinner fa-spin fa-3x text-gray-500"></i>
+    <p class="text-gray-500 mt-2">Cargando reportes...</p>
+</div>
+
+<div id="reports-content" class="space-y-6 content-hidden">
+
+    <!-- Gráficos Mensuales -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-6 rounded-lg shadow-md">
+            <h3 class="text-lg font-semibold text-gray-700 mb-4">Ingresos Mensuales (Pagados)</h3>
+            <div id="income-chart-container">
+                <canvas id="income-chart" height="150"></canvas>
+            </div>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow-md">
+            <h3 class="text-lg font-semibold text-gray-700 mb-4">Tatuajes Realizados por Mes</h3>
+            <div id="tattoos-chart-container">
+                <canvas id="tattoos-chart" height="150"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reportes de Insumos -->
+    <div class="grid grid-cols-1 gap-6">
+        <div class="bg-white p-6 rounded-lg shadow-md">
+            <div class="flex flex-col md:flex-row justify-between md:items-center mb-4">
+                <h3 class="text-lg font-semibold text-gray-700">Reporte de Gastos en Insumos (Filtrado)</h3>
+                <!-- Tarjeta de Gasto Total -->
+                <div class="stat-card bg-gray-50 p-4 rounded-lg shadow-inner flex items-center mt-3 md:mt-0">
+                    <div class="bg-red-100 text-red-500 rounded-full h-10 w-10 flex items-center justify-center">
+                        <i class="fas fa-dollar-sign fa-lg"></i>
+                    </div>
+                    <div class="ml-4">
+                        <p class="text-gray-500 text-sm font-medium">Gasto Total (en rango)</p>
+                        <p id="inventory-value" class="text-2xl font-bold text-gray-800">$0</p>
+                    </div>
+                </div>
+            </div>
+            
+            <p class="text-sm text-gray-600 mb-4">
+                Esta tabla muestra todas las compras de insumos registradas dentro del rango de fechas seleccionado.
+            </p>
+
+            <table class="w-full text-left text-sm">
+                <thead class="bg-gray-50">
+                    <tr class="border-b">
+                        <th class="py-2 px-3 font-semibold">Fecha Compra</th>
+                        <th class="py-2 px-3 font-semibold">Descripción (Insumo)</th>
+                        <th class="py-2 px-3 font-semibold">Comprador</th>
+                        <th class="py-2 px-3 font-semibold">Costo Unit.</th>
+                        <th class="py-2 px-3 font-semibold">Cantidad</th>
+                        <th class="py-2 px-3 font-semibold">Gasto Total</th>
+                    </tr>
+                </thead>
+                <tbody id="inventory-report-table-body">
+                    <!-- Filas se cargarán aquí -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Gráficos globales para poder destruirlos
+    let incomeChartInstance = null;
+    let tattoosChartInstance = null;
+
+    // Formateador de moneda
+    const currencyFormatter = new Intl.NumberFormat('es-CL', {
+        style: 'currency',
+        currency: 'CLP',
+        minimumFractionDigits: 0,
+    });
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('nav-reports').classList.add('active');
+        
+        // Asignar evento al botón
+        document.getElementById('filter-button').addEventListener('click', loadReports);
+
+        // Carga inicial
+        await loadReports();
+    });
+
+    async function loadReports() {
+        const loadingDiv = document.getElementById('loading');
+        const contentDiv = document.getElementById('reports-content');
+        
+        loadingDiv.style.display = 'block';
+        contentDiv.classList.add('content-hidden');
+
+        // Obtener fechas del filtro
+        const startDate = document.getElementById('report-start-date').value;
+        const endDate = document.getElementById('report-end-date').value;
+
+        // Construir URL con parámetros
+        let url = `${API_BASE}/reports/summary`;
+        const params = new URLSearchParams();
+        if (startDate) params.append('start_date', startDate);
+        if (endDate) params.append('end_date', endDate);
+        if (params.toString()) url += `?${params.toString()}`;
+
+        const response = await fetch(url);
+        
+        if (!response.ok) {
+            console.error("Error al cargar reportes. ¿Ejecutaste 'flask db_init'?");
+            loadingDiv.innerHTML = '<p class="text-red-500">Error al cargar datos. Revisa la consola.</p>';
+            return;
+        }
+
+        const reports = await response.json();
+        
+        // 1. Stat Card: Gasto en Insumos (Filtrado)
+        // Corrección: Usar la nueva llave 'filtered_supply_expense'
+        document.getElementById('inventory-value').innerText = currencyFormatter.format(reports.filtered_supply_expense);
+
+        // 2. Tabla: Compras de Insumos (Filtrado)
+        // Corrección: Usar la nueva llave 'filtered_purchase_list'
+        const tableBody = document.getElementById('inventory-report-table-body');
+        if (reports.filtered_purchase_list.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="6" class="py-3 px-3 text-center text-gray-500">No hay compras de insumos en este rango de fechas.</td></tr>';
+        } else {
+            tableBody.innerHTML = reports.filtered_purchase_list.map(item => `
+                <tr class="border-b">
+                    <td class="py-2 px-3">${item.date_purchased}</td>
+                    <td class="py-2 px-3">${item.name}</td>
+                    <td class="py-2 px-3">${item.purchaser}</td>
+                    <td class="py-2 px-3">${currencyFormatter.format(item.cost)}</td>
+                    <td class="py-2 px-3">${item.quantity}</td>
+                    <td class="py-2 px-3 font-medium">${currencyFormatter.format(item.total_value)}</td>
+                </tr>
+            `).join('');
+        }
+
+        // 3. Gráfico: Ingresos Mensuales (filtrado)
+        if (incomeChartInstance) {
+            incomeChartInstance.destroy();
+        }
+        const incomeCtx = document.getElementById('income-chart').getContext('2d');
+        incomeChartInstance = new Chart(incomeCtx, {
+            type: 'line',
+            data: {
+                labels: reports.monthly_income.labels,
+                datasets: [{
+                    label: 'Ingresos Pagados',
+                    data: reports.monthly_income.data,
+                    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                    borderColor: 'rgba(16, 185, 129, 1)',
+                    borderWidth: 2,
+                    fill: true,
+                    tension: 0.1
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: { y: { beginAtZero: true } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: (context) => `Ingresos: ${currencyFormatter.format(context.raw)}`
+                        }
+                    }
+                }
+            }
+        });
+
+        // 4. Gráfico: Tatuajes por Mes (filtrado)
+        if (tattoosChartInstance) {
+            tattoosChartInstance.destroy();
+        }
+        const tattoosCtx = document.getElementById('tattoos-chart').getContext('2d');
+        tattoosChartInstance = new Chart(tattoosCtx, {
+            type: 'line',
+            data: {
+                labels: reports.monthly_tattoos.labels,
+                datasets: [{
+                    label: 'Tatuajes',
+                    data: reports.monthly_tattoos.data,
+                    backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                    borderColor: 'rgba(99, 102, 241, 1)',
+                    borderWidth: 2,
+                    fill: true,
+                    tension: 0.1
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        loadingDiv.style.display = 'none';
+        contentDiv.classList.remove('content-hidden');
+        contentDiv.classList.add('content-visible');
+    }
+</script>
+{% endblock %}
+

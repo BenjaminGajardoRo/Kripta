@@ -1,0 +1,161 @@
+{% extends 'layout_admin.html' %}
+
+{% block title %}Estadísticas - Kripta Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">Estadísticas</h1>
+</div>
+
+<!-- Loading Spinner -->
+<div id="loading" class="text-center p-8">
+    <i class="fas fa-spinner fa-spin fa-3x text-gray-500"></i>
+    <p class="text-gray-500 mt-2">Cargando estadísticas...</p>
+</div>
+
+<div id="stats-content" class="content-hidden">
+    <!-- Stat Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+        <div class="stat-card bg-white p-6 rounded-lg shadow-md flex items-center">
+            <div class="bg-blue-100 text-blue-500 rounded-full h-12 w-12 flex items-center justify-center">
+                <i class="fas fa-users fa-lg"></i>
+            </div>
+            <div class="ml-4">
+                <p class="text-gray-500 text-sm font-medium">Tatuadores Activos</p>
+                <p id="total-guests" class="text-2xl font-bold text-gray-800">0</p>
+            </div>
+        </div>
+        <div class="stat-card bg-white p-6 rounded-lg shadow-md flex items-center">
+            <div class="bg-purple-100 text-purple-500 rounded-full h-12 w-12 flex items-center justify-center">
+                <i class="fa-solid fa-dragon fa-lg"></i>
+            </div>
+            <div class="ml-4">
+                <p class="text-gray-500 text-sm font-medium">Tatuajes Totales</p>
+                <p id="total-tattoos" class="text-2xl font-bold text-gray-800">0</p>
+            </div>
+        </div>
+        <div class="stat-card bg-white p-6 rounded-lg shadow-md flex items-center">
+            <div class="bg-green-100 text-green-500 rounded-full h-12 w-12 flex items-center justify-center">
+                <i class="fas fa-dollar-sign fa-lg"></i>
+            </div>
+            <div class="ml-4">
+                <p class="text-gray-500 text-sm font-medium">Ingresos Estudio (Ej: Mes)</p>
+                <p id="total-revenue" class="text-2xl font-bold text-gray-800">$0</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="bg-white p-6 rounded-lg shadow-md">
+            <h3 class="text-lg font-semibold text-gray-700 mb-4">Tatuajes por Tatuador</h3>
+            <canvas id="tattoos-per-guest-chart" height="150"></canvas>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow-md">
+            <h3 class="text-lg font-semibold text-gray-700 mb-4">Ingresos al estudio por Tatuador</h3>
+            <canvas id="revenue-per-guest-chart" height="150"></canvas>
+        </div>
+    </div>
+
+    <!-- Low Stock -->
+    <div class="bg-white p-6 rounded-lg shadow-md">
+        <h3 class="text-lg font-semibold text-gray-700 mb-4">Insumos con Stock Bajo (<= 5)</h3>
+        <ul id="low-stock-list" class="divide-y divide-gray-200">
+            <!-- Items se cargarán aquí -->
+        </ul>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('nav-stats').classList.add('active');
+        
+        const loadingDiv = document.getElementById('loading');
+        const contentDiv = document.getElementById('stats-content');
+        
+        const response = await fetch(`${API_BASE}/stats`);
+        const stats = await response.json();
+        window.statsData = stats; 
+        
+        // Formateador de moneda
+        const currencyFormatter = new Intl.NumberFormat('es-CL', {
+            style: 'currency',
+            currency: 'CLP',
+            minimumFractionDigits: 0,
+        });
+
+        // Actualizar Stat Cards
+        document.getElementById('total-guests').innerText = stats.total_guests;
+        document.getElementById('total-tattoos').innerText = stats.total_tattoos;
+        document.getElementById('total-revenue').innerText = currencyFormatter.format(stats.total_revenue);
+
+        // Lista de Stock Bajo
+        const lowStockList = document.getElementById('low-stock-list');
+        if (stats.low_stock_items.length === 0) {
+            lowStockList.innerHTML = '<li class="py-3 text-center text-gray-500">No hay insumos con stock bajo.</li>';
+        } else {
+            lowStockList.innerHTML = stats.low_stock_items.map(item => `
+                <li class="py-3 flex justify-between items-center">
+                    <span class="text-gray-700">${item.name}</span>
+                    <span class="font-bold text-red-600">${item.stock}</span>
+                </li>
+            `).join('');
+        }
+
+        // Gráfico: Tatuajes por Tatuador
+        const tattoosChartCtx = document.getElementById('tattoos-per-guest-chart').getContext('2d');
+        new Chart(tattoosChartCtx, {
+            type: 'bar',
+            data: {
+                labels: stats.tattoos_per_guest.map(g => g.name),
+                datasets: [{
+                    label: 'Tatuajes',
+                    data: stats.tattoos_per_guest.map(g => g.count),
+                    backgroundColor: 'rgba(99, 102, 241, 0.7)', // indigo
+                    borderColor: 'rgba(99, 102, 241, 1)',
+                    borderWidth: 1,
+                    borderRadius: 5
+                }]
+            },
+            options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, plugins: { legend: { display: false } } }
+        });
+
+        // Gráfico: Ingresos por Tatuador
+        const revenueChartCtx = document.getElementById('revenue-per-guest-chart').getContext('2d');
+        new Chart(revenueChartCtx, {
+            type: 'bar',
+            data: {
+                labels: stats.revenue_per_guest.map(g => g.name),
+                datasets: [{
+                    label: 'Ingresos al estudio',
+                    data: stats.revenue_per_guest.map(g => g.revenue),
+                    backgroundColor: 'rgba(16, 185, 129, 0.7)', // green
+                    borderColor: 'rgba(16, 185, 129, 1)',
+                    borderWidth: 1,
+                    borderRadius: 5
+                }]
+            },
+            options: { 
+                responsive: true, 
+                scales: { y: { beginAtZero: true } }, 
+                plugins: { 
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return `Ingresos: ${currencyFormatter.format(context.raw)}`;
+                            }
+                        }
+                    }
+                } 
+            }
+        });
+        
+        loadingDiv.style.display = 'none';
+        contentDiv.classList.remove('content-hidden');
+        contentDiv.classList.add('content-visible');
+    });
+</script>
+{% endblock %}

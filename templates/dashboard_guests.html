@@ -1,0 +1,144 @@
+{% extends 'layout_admin.html' %}
+
+{% block title %}Tatuadores - Kripta Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">Gestión de Tatuadores</h1>
+    <button onclick="openCreateGuestModal()" class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition shadow"><i class="fas fa-plus mr-2"></i>Crear Tatuador</button>
+</div>
+
+<!-- Loading Spinner -->
+<div id="loading" class="text-center p-8">
+    <i class="fas fa-spinner fa-spin fa-3x text-gray-500"></i>
+    <p class="text-gray-500 mt-2">Cargando tatuadores...</p>
+</div>
+
+<div id="guests-content" class="bg-white p-6 rounded-lg shadow-md content-hidden">
+    <table class="w-full text-left">
+        <thead class="bg-gray-50">
+            <tr class="border-b">
+                <th class="py-3 px-4 font-semibold text-sm">Nombre</th>
+                <th class="py-3 px-4 font-semibold text-sm">Contrato</th>
+                <th class="py-3 px-4 font-semibold text-sm">Fin Contrato</th>
+                <th class="py-3 px-4 font-semibold text-sm">Modelo de Pago</th>
+                <th class="py-3 px-4 font-semibold text-sm">Monto / %</th>
+                <th class="py-3 px-4 font-semibold text-sm">Deuda Pendiente</th>
+                <th class="py-3 px-4 font-semibold text-sm">Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="guests-table"></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let allGuestsData = []; // Caché de datos para editar
+
+    // Formateador de moneda
+    const currencyFormatter = new Intl.NumberFormat('es-CL', {
+        style: 'currency',
+        currency: 'CLP',
+        minimumFractionDigits: 0,
+    });
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('nav-guests').classList.add('active');
+        await loadGuests();
+    });
+
+    async function loadGuests() {
+        const loadingDiv = document.getElementById('loading');
+        const contentDiv = document.getElementById('guests-content');
+        
+        loadingDiv.style.display = 'block';
+        contentDiv.classList.add('content-hidden');
+
+        // Forzar recarga de caché de guests
+        allGuests = []; 
+        await fetchGuestsCache();
+        allGuestsData = allGuests;
+        
+        const tableBody = document.getElementById('guests-table');
+        if (allGuestsData.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-gray-500">No hay tatuadores registrados.</td></tr>';
+        } else {
+            tableBody.innerHTML = allGuestsData.map(g => {
+                let paymentDisplay = '';
+                if (g.payment_model === 'comision') {
+                    paymentDisplay = `${g.payment_amount}%`;
+                } else {
+                    paymentDisplay = currencyFormatter.format(g.payment_amount);
+                }
+                
+                return `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="py-3 px-4 font-semibold">${g.name}</td>
+                        <td class="py-3 px-4">${g.contract_type}</td>
+                        <td class="py-3 px-4">${g.contract_end_date || 'N/A'}</td>
+                        <td class="py-3 px-4">${g.payment_model}</td>
+                        <td class="py-3 px-4">${paymentDisplay}</td>
+                        <td class="py-3 px-4 ${g.total_unpaid_debt > 0 ? 'text-red-600 font-bold' : 'text-green-600'}">
+                            ${currencyFormatter.format(g.total_unpaid_debt)}
+                        </td>
+                        <td class="py-3 px-4">
+                            <button onclick="openEditGuestModal(${g.id})" class="text-gray-500 hover:text-yellow-700 mr-3 text-lg" title="Editar"><i class="fas fa-pencil-alt"></i></button>
+                            <button onclick="deleteGuest(${g.id})" class="text-gray-500 hover:text-red-700 text-lg" title="Eliminar"><i class="fas fa-trash"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+        
+        loadingDiv.style.display = 'none';
+        contentDiv.classList.remove('content-hidden');
+        contentDiv.classList.add('content-visible');
+    }
+
+    function openCreateGuestModal() {
+        const modal = document.getElementById('guest-modal');
+        modal.querySelector('form').reset();
+        modal.querySelector('#guest-id').value = '';
+        modal.querySelector('#guest-modal-title').innerText = 'Crear Tatuador';
+        document.getElementById('contract-end-date-container').style.display = 'none';
+        clearError('guest-form');
+        modal.style.display = 'flex';
+    }
+
+    function openEditGuestModal(id) {
+        const guest = allGuestsData.find(g => g.id === id);
+        if (!guest) return;
+        
+        const modal = document.getElementById('guest-modal');
+        modal.querySelector('form').reset();
+        clearError('guest-form');
+        
+        modal.querySelector('#guest-id').value = guest.id;
+        modal.querySelector('#guest-name').value = guest.name;
+        modal.querySelector('#guest-contract-type').value = guest.contract_type;
+        modal.querySelector('#guest-payment-model').value = guest.payment_model;
+        modal.querySelector('#guest-payment-amount').value = guest.payment_amount;
+        
+        if (guest.contract_type === 'plazo fijo') {
+            document.getElementById('contract-end-date-container').style.display = 'block';
+            modal.querySelector('#guest-contract-end-date').value = guest.contract_end_date;
+        } else {
+            document.getElementById('contract-end-date-container').style.display = 'none';
+        }
+
+        modal.querySelector('#guest-modal-title').innerText = 'Editar Tatuador';
+        
+        modal.style.display = 'flex';
+    }
+
+    async function deleteGuest(id) {
+        if (confirm('¿Estás seguro de que quieres eliminar este tatuador? Esto eliminará todos sus tatuajes y deudas asociadas.')) {
+            await fetch(`${API_BASE}/guest/delete/${id}`, { method: 'DELETE' });
+            allGuests = []; // Limpiar cache
+            await loadGuests();
+        }
+    }
+</script>
+{% endblock %}
+

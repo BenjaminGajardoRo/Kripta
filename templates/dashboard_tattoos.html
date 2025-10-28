@@ -1,0 +1,127 @@
+{% extends 'layout_admin.html' %}
+
+{% block title %}Tatuajes - Kripta Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">Registro de Tatuajes</h1>
+    <button onclick="openCreateTattooModal()" class="bg-purple-500 text-white px-4 py-2 rounded-lg hover:bg-purple-600 transition shadow"><i class="fas fa-plus mr-2"></i>Registrar Tatuaje</button>
+</div>
+
+<!-- Loading Spinner -->
+<div id="loading" class="text-center p-8">
+    <i class="fas fa-spinner fa-spin fa-3x text-gray-500"></i>
+    <p class="text-gray-500 mt-2">Cargando tatuajes...</p>
+</div>
+
+<div id="tattoos-content" class="bg-white p-6 rounded-lg shadow-md content-hidden">
+    <table class="w-full text-left">
+        <thead class="bg-gray-50">
+            <tr class="border-b">
+                <th class="py-3 px-4 font-semibold text-sm">Fecha</th>
+                <th class="py-3 px-4 font-semibold text-sm">Tatuador</th>
+                <th class="py-3 px-4 font-semibold text-sm">Descripción</th>
+                <th class="py-3 px-4 font-semibold text-sm">Precio Cobrado</th>
+                <th class="py-3 px-4 font-semibold text-sm">Comisión Estudio</th>
+                <th class="py-3 px-4 font-semibold text-sm">Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="tattoos-table"></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let allTattoosData = []; // Caché de datos para editar
+
+    // Formateador de moneda
+    const currencyFormatter = new Intl.NumberFormat('es-CL', {
+        style: 'currency',
+        currency: 'CLP',
+        minimumFractionDigits: 0,
+    });
+
+    function getTodayDate() {
+        return new Date().toISOString().split('T')[0];
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('nav-tattoos').classList.add('active');
+        await loadTattoos();
+    });
+
+    async function loadTattoos() {
+        const loadingDiv = document.getElementById('loading');
+        const contentDiv = document.getElementById('tattoos-content');
+        
+        loadingDiv.style.display = 'block';
+        contentDiv.classList.add('content-hidden');
+
+        const response = await fetch(`${API_BASE}/tattoos`);
+        const tattoos = await response.json();
+        allTattoosData = tattoos; // Guardar en caché
+        
+        const tableBody = document.getElementById('tattoos-table');
+        if (tattoos.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-gray-500">No hay tatuajes registrados.</td></tr>';
+        } else {
+            tableBody.innerHTML = tattoos.map(t => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="py-3 px-4">${t.date_done}</td>
+                    <td class="py-3 px-4 font-semibold">${t.guest_name}</td>
+                    <td class="py-3 px-4">${t.description || 'N/A'}</td>
+                    <td class="py-3 px-4">${currencyFormatter.format(t.price_charged)}</td>
+                    <td class="py-3 px-4 text-green-600 font-bold">${currencyFormatter.format(t.studio_commission)}</td>
+                    <td class="py-3 px-4">
+                        <button onclick="openEditTattooModal(${t.id})" class="text-gray-500 hover:text-yellow-700 mr-3 text-lg" title="Editar"><i class="fas fa-pencil-alt"></i></button>
+                        <button onclick="deleteTattoo(${t.id})" class="text-gray-500 hover:text-red-700 text-lg" title="Eliminar"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        
+        loadingDiv.style.display = 'none';
+        contentDiv.classList.remove('content-hidden');
+        contentDiv.classList.add('content-visible');
+    }
+
+    async function openCreateTattooModal() {
+        const modal = document.getElementById('tattoo-modal');
+        modal.querySelector('form').reset();
+        modal.querySelector('#tattoo-id').value = '';
+        modal.querySelector('#tattoo-modal-title').innerText = 'Registrar Tatuaje';
+        modal.querySelector('#tattoo-date-done').value = getTodayDate();
+        clearError('tattoo-form');
+        await populateGuestsDropdown('tattoo-guest-id');
+        modal.style.display = 'flex';
+    }
+
+    async function openEditTattooModal(id) {
+        const tattoo = allTattoosData.find(t => t.id === id);
+        if (!tattoo) return;
+        
+        const modal = document.getElementById('tattoo-modal');
+        modal.querySelector('form').reset();
+        clearError('tattoo-form');
+        
+        await populateGuestsDropdown('tattoo-guest-id');
+
+        modal.querySelector('#tattoo-id').value = tattoo.id;
+        modal.querySelector('#tattoo-guest-id').value = tattoo.guest_id;
+        modal.querySelector('#tattoo-description').value = tattoo.description;
+        modal.querySelector('#tattoo-price-charged').value = tattoo.price_charged;
+        modal.querySelector('#tattoo-date-done').value = tattoo.date_done;
+        modal.querySelector('#tattoo-modal-title').innerText = 'Editar Tatuaje';
+        
+        modal.style.display = 'flex';
+    }
+
+    async function deleteTattoo(id) {
+        if (confirm('¿Estás seguro de que quieres eliminar este registro de tatuaje?')) {
+            await fetch(`${API_BASE}/tattoo/delete/${id}`, { method: 'DELETE' });
+            await loadTattoos();
+        }
+    }
+</script>
+{% endblock %}

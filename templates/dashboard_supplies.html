@@ -1,0 +1,120 @@
+{% extends 'layout_admin.html' %}
+
+{% block title %}Insumos - Kripta Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">Gestión de Insumos</h1>
+    <button onclick="openCreateSupplyModal()" class="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition shadow"><i class="fas fa-plus mr-2"></i>Agregar Insumo</button>
+</div>
+
+<!-- Loading Spinner -->
+<div id="loading" class="text-center p-8">
+    <i class="fas fa-spinner fa-spin fa-3x text-gray-500"></i>
+    <p class="text-gray-500 mt-2">Cargando insumos...</p>
+</div>
+
+<div id="supplies-content" class="bg-white p-6 rounded-lg shadow-md content-hidden">
+    <table class="w-full text-left">
+        <thead class="bg-gray-50">
+            <tr class="border-b">
+                <th class="py-3 px-4 font-semibold text-sm">Producto</th>
+                <th class="py-3 px-4 font-semibold text-sm">Comprado por</th>
+                <th class="py-3 px-4 font-semibold text-sm">Costo</th>
+                <th class="py-3 px-4 font-semibold text-sm">Stock</th>
+                <th class="py-3 px-4 font-semibold text-sm">Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="supplies-table"></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let allSuppliesData = []; // Caché de datos para editar
+
+    // Formateador de moneda
+    const currencyFormatter = new Intl.NumberFormat('es-CL', {
+        style: 'currency',
+        currency: 'CLP',
+        minimumFractionDigits: 0,
+    });
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('nav-supplies').classList.add('active');
+        await loadSupplies();
+    });
+
+    async function loadSupplies() {
+        const loadingDiv = document.getElementById('loading');
+        const contentDiv = document.getElementById('supplies-content');
+        
+        loadingDiv.style.display = 'block';
+        contentDiv.classList.add('content-hidden');
+
+        const response = await fetch(`${API_BASE}/supplies`);
+        const supplies = await response.json();
+        allSuppliesData = supplies; // Guardar en caché
+        
+        const tableBody = document.getElementById('supplies-table');
+        if (supplies.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-gray-500">No hay insumos registrados.</td></tr>';
+        } else {
+            tableBody.innerHTML = supplies.map(s => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="py-3 px-4 font-semibold">${s.name}</td>
+                    <td class="py-3 px-4">${s.purchased_by_name}</td>
+                    <td class="py-3 px-4">${currencyFormatter.format(s.cost)}</td>
+                    <td class="py-3 px-4 ${s.stock <= 5 ? 'text-red-600 font-bold' : ''}">${s.stock}</td>
+                    <td class="py-3 px-4">
+                        <button onclick="openEditSupplyModal(${s.id})" class="text-gray-500 hover:text-yellow-700 mr-3 text-lg" title="Editar"><i class="fas fa-pencil-alt"></i></button>
+                        <button onclick="deleteSupply(${s.id})" class="text-gray-500 hover:text-red-700 text-lg" title="Eliminar"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        
+        loadingDiv.style.display = 'none';
+        contentDiv.classList.remove('content-hidden');
+        contentDiv.classList.add('content-visible');
+    }
+
+    async function openCreateSupplyModal() {
+        const modal = document.getElementById('supply-modal');
+        modal.querySelector('form').reset();
+        modal.querySelector('#supply-id').value = '';
+        modal.querySelector('#supply-modal-title').innerText = 'Agregar Insumo';
+        clearError('supply-form');
+        await populateGuestsDropdown('supply-purchased-by');
+        modal.style.display = 'flex';
+    }
+
+    async function openEditSupplyModal(id) {
+        const supply = allSuppliesData.find(s => s.id === id);
+        if (!supply) return;
+        
+        const modal = document.getElementById('supply-modal');
+        modal.querySelector('form').reset();
+        clearError('supply-form');
+        
+        await populateGuestsDropdown('supply-purchased-by');
+
+        modal.querySelector('#supply-id').value = supply.id;
+        modal.querySelector('#supply-name').value = supply.name;
+        modal.querySelector('#supply-purchased-by').value = supply.purchased_by_guest_id || "";
+        modal.querySelector('#supply-cost').value = supply.cost;
+        modal.querySelector('#supply-stock').value = supply.stock;
+        modal.querySelector('#supply-modal-title').innerText = 'Editar Insumo';
+        
+        modal.style.display = 'flex';
+    }
+
+    async function deleteSupply(id) {
+        if (confirm('¿Estás seguro de que quieres eliminar este insumo?')) {
+            await fetch(`${API_BASE}/supply/delete/${id}`, { method: 'DELETE' });
+            await loadSupplies();
+        }
+    }
+</script>
+{% endblock %}

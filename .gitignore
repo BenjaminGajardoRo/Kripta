@@ -1,0 +1,14 @@
+# Base de datos local
+kripta_tattoo.db
+*.sqlite
+*.db
+
+# Archivos de Python
+__pycache__/
+*.pyc
+
+# Entorno Virtual (muy importante)
+venv/
+env/
+.venv/
+.env
